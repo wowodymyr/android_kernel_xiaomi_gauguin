@@ -552,6 +552,14 @@ int vote_override(struct votable *votable, const char *override_client,
 			votable->override_result = val;
 		}
 	} else {
+		/*
+		 * Nothing to undo if no override is in effect. Running the
+		 * callback anyway reapplies the current result, which for the
+		 * USB ICL re-runs AICL and kicks off another status change.
+		 */
+		if (votable->override_result == -EINVAL)
+			goto out;
+
 		rc = votable->callback(votable, votable->data,
 			votable->effective_result,
 			get_client_str(votable, votable->effective_client_id));

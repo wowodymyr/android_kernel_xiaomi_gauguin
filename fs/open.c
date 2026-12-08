@@ -35,6 +35,14 @@
 #include "internal.h"
 #include <trace/hooks/syscall_check.h>
 
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+extern struct static_key_true ksu_su_compat_enabled;
+extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+extern int ksu_handle_faccessat(int *dfd, struct filename **filename,
+			       int *mode, int *flags);
+#endif
+
 int do_truncate2(struct vfsmount *mnt, struct dentry *dentry, loff_t length,
 		unsigned int time_attrs, struct file *filp)
 {
@@ -405,7 +413,18 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
 
 	old_cred = override_creds(override_cred);
 retry:
-	res = user_path_at(dfd, filename, lookup_flags, &path);
+#ifdef CONFIG_KSU_SUSFS
+	if (!susfs_is_current_proc_no_su() &&
+	    static_branch_likely(&ksu_su_compat_enabled) &&
+	    __ksu_is_allow_uid_for_current(current_uid().val)) {
+		struct filename *name = getname_flags(filename, lookup_flags, NULL);
+
+		if (!IS_ERR(name))
+			ksu_handle_faccessat(&dfd, &name, &mode, NULL);
+		res = filename_lookup(dfd, name, lookup_flags, &path, NULL);
+	} else
+#endif
+		res = user_path_at(dfd, filename, lookup_flags, &path);
 	if (res)
 		goto out;
 

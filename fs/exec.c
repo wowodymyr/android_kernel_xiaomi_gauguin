@@ -70,6 +70,10 @@
 #include <trace/events/task.h>
 #include "internal.h"
 
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
+
 #include <trace/events/sched.h>
 
 int suid_dumpable = 0;
@@ -1725,6 +1729,20 @@ static int exec_binprm(struct linux_binprm *bprm)
 	return ret;
 }
 
+#ifdef CONFIG_KSU_SUSFS
+extern struct static_key_true ksu_su_compat_enabled;
+extern int ksu_handle_execveat(int *fd, struct filename **filename, void *argv,
+			      void *envp, int *flags);
+extern int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename,
+					   void *argv, void *envp, int *flags,
+					   int *retval);
+extern int ksu_setup_preinit_file(struct filename **filename,
+				 struct user_arg_ptr *argv);
+extern int ksu_preinit_handle_post_execveat(int *fd, struct filename **filename,
+					   void *argv, void *envp, int *flags,
+					   int *retval, int *preinit_fd);
+#endif
+
 /*
  * sys_execve() executes a new program.
  */
@@ -1737,9 +1755,26 @@ static int __do_execve_file(int fd, struct filename *filename,
 	struct linux_binprm *bprm;
 	struct files_struct *displaced;
 	int retval;
+#ifdef CONFIG_KSU_SUSFS
+	bool su_session;
+	int preinit_fd = -1;
+
+ksu_exec_retry:
+	su_session = false;
+#endif
 
 	if (IS_ERR(filename))
 		return PTR_ERR(filename);
+#ifdef CONFIG_KSU_SUSFS
+	if (filename && !file) {
+		if (unlikely(current->pid == 1))
+			preinit_fd = ksu_setup_preinit_file(&filename, &argv);
+		if (!susfs_is_current_proc_no_su() &&
+		    static_branch_likely(&ksu_su_compat_enabled))
+			su_session = !ksu_handle_execveat(&fd, &filename, &argv,
+						       &envp, &flags);
+	}
+#endif
 
 	/*
 	 * We move the actual failure in case of RLIMIT_NPROC excess from
@@ -1858,6 +1893,11 @@ static int __do_execve_file(int fd, struct filename *filename,
 		goto out;
 
 	/* execve succeeded */
+#ifdef CONFIG_KSU_SUSFS
+	if (unlikely(su_session))
+		ksu_handle_post_execveat_sucompat(&fd, &filename, &argv,
+					       &envp, &flags, &retval);
+#endif
 	current->fs->in_exec = 0;
 	current->in_execve = 0;
 	membarrier_execve(current);
@@ -1890,6 +1930,16 @@ out_files:
 	if (displaced)
 		reset_files_struct(displaced);
 out_ret:
+#ifdef CONFIG_KSU_SUSFS
+	if (unlikely(preinit_fd >= 0) &&
+	    ksu_preinit_handle_post_execveat(&fd, &filename, &argv, &envp,
+					    &flags, &retval, &preinit_fd) < 0 &&
+	    !fatal_signal_pending(current)) {
+		pathbuf = NULL;
+		file = NULL;
+		goto ksu_exec_retry;
+	}
+#endif
 	if (filename)
 		putname(filename);
 	return retval;

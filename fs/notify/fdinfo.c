@@ -106,14 +106,6 @@ static void inotify_fdinfo(struct seq_file *m, struct fsnotify_mark *mark)
 	inode_mark = container_of(mark, struct inotify_inode_mark, fsn_mark);
 	inode = igrab(fsnotify_conn_inode(mark->connector));
 	if (inode) {
-		seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:0 ",
-			   inode_mark->wd, inode->i_ino, inode->i_sb->s_dev,
-			   inotify_mark_user_mask(mark));
-		show_mark_fhandle(m, inode);
-		seq_putc(m, '\n');
-		iput(inode);
-	}
-
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 		if (susfs_is_current_app_uid()) {
 			bool is_fuse = false;
@@ -121,9 +113,9 @@ static void inotify_fdinfo(struct seq_file *m, struct fsnotify_mark *mark)
 				unsigned long ino = inode->i_ino;
 				dev_t dev = inode->i_sb->s_dev;
 				susfs_sus_kstat_spoof_inotify_fdinfo(&ino, &dev);
-				seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:%x ",
+				seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:0 ",
 						inode_mark->wd, ino, dev,
-						mask, mark->ignored_mask);
+						inotify_mark_user_mask(mark));
 				show_mark_fhandle(m, inode);
 				seq_putc(m, '\n');
 				iput(inode);
@@ -131,6 +123,7 @@ static void inotify_fdinfo(struct seq_file *m, struct fsnotify_mark *mark)
 			}
 		}
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 		if (likely(susfs_is_current_proc_umounted())) {
 			struct mount *mnt = real_mount(file->f_path.mnt);
@@ -151,9 +144,9 @@ static void inotify_fdinfo(struct seq_file *m, struct fsnotify_mark *mark)
 				if (!d_backing_inode(path.dentry)) {
 					goto out_path_put;
 				}
-				seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:%x ",
+				seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:0 ",
 						inode_mark->wd, d_backing_inode(path.dentry)->i_ino, d_backing_inode(path.dentry)->i_sb->s_dev,
-						mask, mark->ignored_mask);
+						inotify_mark_user_mask(mark));
 				show_mark_fhandle(m, d_backing_inode(path.dentry));
 				seq_putc(m, '\n');
 				path_put(&path);
@@ -168,6 +161,13 @@ out_kfree:
 		}
 orig_flow:
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+		seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:0 ",
+			   inode_mark->wd, inode->i_ino, inode->i_sb->s_dev,
+			   inotify_mark_user_mask(mark));
+		show_mark_fhandle(m, inode);
+		seq_putc(m, '\n');
+		iput(inode);
+	}
 }
 
 void inotify_show_fdinfo(struct seq_file *m, struct file *f)
